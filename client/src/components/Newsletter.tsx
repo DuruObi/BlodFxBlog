@@ -20,7 +20,10 @@ export default function Newsletter() {
         title: "Successfully subscribed!",
         description: "You'll receive exclusive insights and updates from BlodFx.",
       });
-      setEmail("");
+      // Use setTimeout to ensure state update happens after toast
+      setTimeout(() => {
+        setEmail("");
+      }, 0);
     },
     onError: (error: Error) => {
       toast({

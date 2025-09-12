@@ -62,9 +62,19 @@ export default function Register() {
       return;
     }
 
-    if (formData.password.length < 6) {
+    if (formData.password.length < 8) {
       toast({
-        title: "Password must be at least 6 characters long",
+        title: "Password must be at least 8 characters long",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    // Enhanced password validation to match backend requirements
+    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]+$/;
+    if (!passwordRegex.test(formData.password)) {
+      toast({
+        title: "Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character (@$!%*?&)",
         variant: "destructive",
       });
       return;

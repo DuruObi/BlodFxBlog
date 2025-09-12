@@ -3,6 +3,38 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertUserSchema, insertNewsletterSchema } from "@shared/schema";
 import { ZodError } from "zod";
+import bcrypt from "bcrypt";
+
+// Constant dummy hash for timing attack prevention
+// This hash has the same cost factor (12) as real user passwords
+const DUMMY_HASH = "$2b$12$K2eiusKf0w1g0qKLb9jKAOGmk7mA8bQQqhWWjnKnJQqHqFgBbqGam";
+
+// Simple in-memory rate limiting for auth endpoints
+const authAttempts = new Map<string, { count: number; lastAttempt: number }>();
+const MAX_AUTH_ATTEMPTS = 5;
+const RATE_LIMIT_WINDOW = 15 * 60 * 1000; // 15 minutes
+
+// Rate limiting helper function
+function checkRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const attempts = authAttempts.get(ip);
+  
+  if (!attempts) {
+    authAttempts.set(ip, { count: 1, lastAttempt: now });
+    return true;
+  }
+  
+  // Reset if window expired
+  if (now - attempts.lastAttempt > RATE_LIMIT_WINDOW) {
+    authAttempts.set(ip, { count: 1, lastAttempt: now });
+    return true;
+  }
+  
+  attempts.count++;
+  attempts.lastAttempt = now;
+  
+  return attempts.count <= MAX_AUTH_ATTEMPTS;
+}
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Blog posts endpoints
@@ -59,15 +91,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const data = insertUserSchema.parse(req.body);
       
-      // Check if username or email already exists
-      const existingUsername = await storage.getUserByUsername(data.username);
-      if (existingUsername) {
-        return res.status(400).json({ message: "Username already exists" });
+      // Rate limiting check
+      const clientIp = req.ip || req.connection.remoteAddress || 'unknown';
+      if (!checkRateLimit(clientIp)) {
+        return res.status(429).json({ 
+          message: "Too many registration attempts. Please try again later." 
+        });
       }
       
+      // Check if username or email already exists (prevent user enumeration with generic message)
+      const existingUsername = await storage.getUserByUsername(data.username);
       const existingEmail = await storage.getUserByEmail(data.email);
-      if (existingEmail) {
-        return res.status(400).json({ message: "Email already exists" });
+      
+      if (existingUsername || existingEmail) {
+        return res.status(400).json({ message: "User already exists" });
       }
       
       const user = await storage.createUser(data);
@@ -98,8 +135,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Email and password are required" });
       }
       
+      // Rate limiting check
+      const clientIp = req.ip || req.connection.remoteAddress || 'unknown';
+      if (!checkRateLimit(clientIp)) {
+        return res.status(429).json({ 
+          message: "Too many login attempts. Please try again later." 
+        });
+      }
+      
       const user = await storage.getUserByEmail(email);
-      if (!user || user.password !== password) {
+      
+      // CRITICAL SECURITY FIX: Always perform bcrypt.compare to prevent timing attacks
+      // This ensures consistent response times regardless of whether user exists
+      const hashToCompare = user ? user.password : DUMMY_HASH;
+      const isValidPassword = await bcrypt.compare(password, hashToCompare);
+      
+      // Only consider credentials valid if both user exists AND password matches
+      const isValidCredentials = user && isValidPassword;
+      
+      if (!isValidCredentials) {
         return res.status(401).json({ message: "Invalid email or password" });
       }
       

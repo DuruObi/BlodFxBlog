@@ -1,5 +1,6 @@
 import { type User, type InsertUser, type BlogPost, type InsertBlogPost, type Newsletter, type InsertNewsletter } from "@shared/schema";
 import { randomUUID } from "crypto";
+import bcrypt from "bcrypt";
 
 export interface IStorage {
   // User methods
@@ -143,21 +144,32 @@ export class MemStorage implements IStorage {
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
+    const normalizedUsername = username.toLowerCase().trim();
     return Array.from(this.users.values()).find(
-      (user) => user.username === username,
+      (user) => user.username.toLowerCase() === normalizedUsername,
     );
   }
 
   async getUserByEmail(email: string): Promise<User | undefined> {
+    const normalizedEmail = email.toLowerCase().trim();
     return Array.from(this.users.values()).find(
-      (user) => user.email === email,
+      (user) => user.email.toLowerCase() === normalizedEmail,
     );
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
     const id = randomUUID();
+    
+    // Hash the password with bcrypt (cost factor 12 for strong security)
+    const hashedPassword = await bcrypt.hash(insertUser.password, 12);
+    
+    // Normalize email for storage to ensure case-insensitive uniqueness
+    const normalizedEmail = insertUser.email.toLowerCase().trim();
+    
     const user: User = { 
-      ...insertUser, 
+      ...insertUser,
+      email: normalizedEmail,
+      password: hashedPassword,
       id,
       createdAt: new Date(),
     };
